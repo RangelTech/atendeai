@@ -599,6 +599,20 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
                 (m, atual["telefone"] if atual else fone, plano, agora() + dias * 86400, str(b.get("nome") or "")[:80], agora()))
         return {"ok": True}
 
+    @app.get("/api/publico/vendedor")
+    def vendedor_publico(request: Request):
+        """Número do WhatsApp do robô vendedor desta marca, para as páginas de oferta (rangeltech.net/ofertas) apontarem
+        sozinhas para o chip conectado agora. Ajuste `{marca}:numero` manda; senão, o número da conta conectada mais recente."""
+        m = marca_de(request)
+        if MARCAS[m].get("tipo") != "vendedor":
+            raise HTTPException(404, "só nos robôs vendedores")
+        num = re.sub(r"\D", "", ajuste(f"{m}:numero"))
+        if not num:
+            k = db.um("SELECT rotulo FROM contas WHERE marca=? AND estado='connected' ORDER BY atualizado DESC LIMIT 1", (m,))
+            num = re.sub(r"\D", "", (k or {}).get("rotulo") or "")
+        num = num if 10 <= len(num) <= 15 else ""
+        return JSONResponse({"marca": m, "numero": num}, headers={"Access-Control-Allow-Origin": "https://rangeltech.net", "Cache-Control": "max-age=60"})
+
     @app.get("/api/publico/persona")
     def persona_landing(request: Request):
         m = marca_de(request)

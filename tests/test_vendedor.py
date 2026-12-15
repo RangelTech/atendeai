@@ -202,3 +202,13 @@ def test_admin_zera_teste_do_numero(tmp_path):
     ROTEIRO[:] = [J(texto="Gerando de novo!")]
     msg(c, cid, seg, "3", imagem=True)
     assert len(imagens(gf)) == 2                                          # amostra liberada de novo para o mesmo número
+
+
+def test_numero_publico_do_vendedor(tmp_path):
+    c, gf, ck, app, cid, seg, gerados = montar(tmp_path, "foto-pro.rangeltech.net", "foto")
+    r = c.get("/api/publico/vendedor")
+    assert r.json() == {"marca": "foto", "numero": ""} and r.headers["access-control-allow-origin"] == "https://rangeltech.net"
+    app.state.db.exec("UPDATE contas SET rotulo='+55 62 99999-1234' WHERE id=?", (cid,))
+    assert c.get("/api/publico/vendedor").json()["numero"] == "5562999991234"
+    app.state.db.exec("UPDATE contas SET estado='disconnected' WHERE id=?", (cid,))
+    assert c.get("/api/publico/vendedor").json()["numero"] == ""          # chip saiu: a página volta para o comercial
