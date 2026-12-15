@@ -34,7 +34,7 @@
       alvo.innerHTML = planos.map((p, i) => {
         const preco = Number(p.preco).toFixed(2).replace('.', ',')
         const [inteiro, cent] = preco.split(',')
-        const depois = p.depois ? `<div class="depois">Preço de lançamento · depois R$ ${Number(p.depois).toFixed(2).replace('.', ',')}</div>` : '<div class="depois">Preço de lançamento</div>'
+        const depois = ''
         const cta = p.checkout ? `<a class="btn ${i === dest ? 'btn-pri pulsa' : 'btn-sec'}" href="${esc(p.checkout)}">Assinar o ${esc(p.nome)}</a>` : '<button class="btn btn-sec" disabled>Em breve</button>'
         return `<div class="plano rev ${i === dest ? 'destaque' : ''}"><h3>${esc(p.nome)}</h3><div class="preco">R$ ${inteiro}<small>,${cent}/mês</small></div>${depois}
           <ul>${(p.itens || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${cta}</div>`
