@@ -37,6 +37,11 @@ class Config:
     imagem_base: str = ""     # llm-access (GPT de imagem) para as fotos da persona; vazio = usa llm_base
     imagem_key: str = ""
     persona_modelo: str = ""  # vazio = persona pelo Hermes dos produtos (Qwen); "rt-planejar" = GPT pelo llm-access
+    # vendedor no WhatsApp (spec 103): Pix pela API da Cakto e ofertas por item {"foto:foto10": "<oferta>"}
+    cakto_client_id: str = ""
+    cakto_client_secret: str = ""
+    ofertas_venda: dict = field(default_factory=dict)
+    vendedor_modelo: str = ""  # vazio = mesmo modelo da persona
 
 
 def carregar() -> Config:
@@ -68,6 +73,10 @@ def carregar() -> Config:
         imagem_base=e("ATENDEAI_IMAGEM_BASE", "").rstrip("/"),
         imagem_key=e("ATENDEAI_IMAGEM_KEY", ""),
         persona_modelo=e("ATENDEAI_PERSONA_MODELO", ""),
+        cakto_client_id=e("ATENDEAI_CAKTO_CLIENT_ID", ""),
+        cakto_client_secret=e("ATENDEAI_CAKTO_CLIENT_SECRET", ""),
+        ofertas_venda=json.loads(e("ATENDEAI_OFERTAS_VENDA", "") or "{}"),
+        vendedor_modelo=e("ATENDEAI_VENDEDOR_MODELO", ""),
         lancamento_ate=e("ATENDEAI_LANCAMENTO_ATE", "2026-12-15"),
         dev=e("ATENDEAI_DEV", "") == "1",
     )

@@ -24,6 +24,16 @@ MARCAS = {
              "hosts": ["fala-fael.rangeltech.net"],
              "conecta": "Leia o QR com o WhatsApp do número do Fael (Aparelhos conectados).",
              "atende": "conversas com os fãs no WhatsApp"},
+    # vendedor: o número vende um produto dentro da conversa e cobra Pix (app/vendedor.py, spec 103)
+    "foto": {"nome": "Foto Pro IA", "rede": "WhatsApp", "provider": "whatsapp", "cor": "#3b82f6", "tipo": "vendedor",
+             "hosts": ["foto-pro.rangeltech.net"], "conecta": "Leia o QR com o WhatsApp do número da Foto Pro IA (Aparelhos conectados).",
+             "atende": "vendas de fotos profissionais no WhatsApp"},
+    "astral": {"nome": "Astral no Zap", "rede": "WhatsApp", "provider": "whatsapp", "cor": "#a855f7", "tipo": "vendedor",
+               "hosts": ["astral-zap.rangeltech.net"], "conecta": "Leia o QR com o WhatsApp do número do Astral (Aparelhos conectados).",
+               "atende": "leituras de numerologia no WhatsApp"},
+    "video": {"nome": "Vídeo no Zap", "rede": "WhatsApp", "provider": "whatsapp", "cor": "#f97316", "tipo": "vendedor",
+              "hosts": ["video-zap.rangeltech.net"], "conecta": "Leia o QR com o WhatsApp do número do Vídeo no Zap (Aparelhos conectados).",
+              "atende": "vídeos com IA vendidos no WhatsApp"},
 }
 
 # Planos do FÃ (persona): pagos pelo fã, liberados pelo número do WhatsApp.
@@ -59,6 +69,10 @@ def por_host(host: str) -> str:
 
 def persona(k: str) -> bool:
     return MARCAS.get(k, {}).get("tipo") == "persona"
+
+
+def vendedor(k: str) -> bool:
+    return MARCAS.get(k, {}).get("tipo") == "vendedor"
 
 
 def publica(k: str) -> dict:

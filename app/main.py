@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import secrets
+import threading
 import time
 from pathlib import Path
 
@@ -24,12 +25,14 @@ from fastapi.staticfiles import StaticFiles
 from app import admin, atendente, auth, mailer, senha_rotas
 from produtos_core import acesso, armazenamento
 from app import persona as pers
+from app import vendedor as vend
 from app import voz as voz_mod
 from app.canais import CanalErro, Gateway, assinatura_ok
 from app.config import Config, carregar
 from app.db import Banco, agora
 from app.marcas import MARCAS, PLANOS, PLANOS_FA, TESTE_GRATIS, por_host, publica
 from app.marcas import persona as eh_persona
+from app.marcas import vendedor as eh_vendedor
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("atendeai")
@@ -45,7 +48,8 @@ ERROS_PT = {"wrong_password": "Não deu para entrar. Confira usuário e senha; s
             "unsupported_step": "Essa etapa ainda não é suportada.", "consent_required": "Aceite os termos para conectar."}
 
 
-def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=None, sincrono: bool = False, voz: voz_mod.Voz | None = None) -> FastAPI:
+def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=None, sincrono: bool = False, voz: voz_mod.Voz | None = None,
+              cakto_transport=None) -> FastAPI:
     cfg = cfg or carregar()
     Path(cfg.dados).mkdir(parents=True, exist_ok=True)
     db = Banco(os.path.join(cfg.dados, "atendeai.db"))
@@ -55,6 +59,7 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
     gw = gateway or Gateway(cfg.canais_url, cfg.canais_token)
     vz = voz or voz_mod.Voz(cfg.voz_base, cfg.voz_token)
     app = FastAPI(title="Atende AI", docs_url=None, redoc_url=None, openapi_url=None)
+    vend.preparar(db)
     app.state.cfg, app.state.db, app.state.gw = cfg, db, gw
 
     def chamar_llm(mensagens: list[dict]) -> str:
@@ -385,6 +390,64 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"] or ""
 
+    # ------------------------------------------------ vendedor no WhatsApp (spec 103)
+    def enviar_conversa(conversa_id: int, texto: str, anexos: list | None) -> bool:
+        c = db.um("SELECT c.*, k.usuario FROM conversas c JOIN contas k ON k.id=c.conta WHERE c.id=?", (conversa_id,))
+        if not c:
+            return False
+        registro = texto or ("[" + ", ".join(a.get("kind", "arquivo") for a in anexos or []) + "]")
+        return enviar_fa(c, conversa_id, texto, anexos, registro[:4000], tipo="ia" if texto else "midia")
+
+    def gerar_imagem_ref(prompt: str, refs: list) -> bytes:
+        r = httpx.post((cfg.imagem_base or cfg.llm_base) + "/images/generations", headers={"Authorization": f"Bearer {cfg.imagem_key or cfg.llm_key}"},
+                       timeout=420, json={"prompt": prompt, "size": "1024x1536", "images": refs[:3]})
+        r.raise_for_status()
+        d = (r.json().get("data") or [{}])[0]
+        if d.get("b64_json"):
+            return base64.b64decode(d["b64_json"])
+        if d.get("url"):
+            return httpx.get(d["url"], timeout=60).content
+        raise RuntimeError("o gerador não devolveu imagem")
+
+    def estudio(metodo: str, caminho: str, corpo: dict) -> dict:
+        r = httpx.request(metodo, (cfg.imagem_base or cfg.llm_base) + caminho, headers={"Authorization": f"Bearer {cfg.imagem_key or cfg.llm_key}"},
+                          timeout=120, json=corpo if metodo != "GET" else None)
+        r.raise_for_status()
+        return r.json()
+
+    def llm_vendedor(mensagens: list[dict]) -> str:
+        if llm or not (cfg.vendedor_modelo or cfg.persona_modelo) or not (cfg.imagem_base and cfg.imagem_key):
+            return chamar_llm(mensagens)
+        r = httpx.post(cfg.imagem_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.imagem_key}"}, timeout=180,
+                       json={"model": cfg.vendedor_modelo or cfg.persona_modelo, "messages": mensagens, "temperature": 0.5, "max_tokens": 3500})
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"] or ""
+
+    motor = vend.Motor(db=db, llm=llm_vendedor, enviar=enviar_conversa, gerar_imagem=gerar_imagem_ref,
+                       cakto=vend.Cakto(cfg.cakto_client_id, cfg.cakto_client_secret, transport=cakto_transport),
+                       ofertas=cfg.ofertas_venda, pasta=Path(cfg.dados) / "vendas", estudio=estudio, em_fundo=not sincrono)
+    app.state.motor = motor
+
+    def responder_venda(c: dict, conversa_id: int, texto: str) -> None:
+        if c["modo"] == "humano":
+            return  # a equipe assumiu a conversa no painel
+        hist = db.todos("SELECT direcao, texto FROM mensagens WHERE conversa=? AND (externo IS NULL OR externo NOT LIKE 'midia:%') "
+                        "ORDER BY criado DESC, id DESC LIMIT 16", (conversa_id,))[::-1]
+        try:
+            motor.responder(c["marca"], conversa_id, pers.telefone(c["externo"]), texto, hist)
+        except Exception:  # noqa: BLE001
+            log.exception("vendedor sem resposta na conversa %s", conversa_id)
+
+    if not sincrono and motor.cakto.ligado:
+        def conferir_pix() -> None:
+            while True:
+                time.sleep(20)
+                try:
+                    motor.verificar_pagamentos()
+                except Exception:  # noqa: BLE001
+                    log.exception("conferência de Pix falhou")
+        threading.Thread(target=conferir_pix, daemon=True, name="conferir-pix").start()
+
     def responder_fa(c: dict, conversa_id: int, texto: str, veio_audio: bool) -> None:
         """Fã ativo: conversa até o limite do plano. Sem plano: N respostas de teste e depois o convite (no máximo 1 a cada 12 h)."""
         marca, nome = c["marca"], MARCAS[c["marca"]]["pessoa"]
@@ -581,6 +644,8 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
             return  # modo teste: só as conversas que o dono liberou
         if eh_persona(c["marca"]):
             return responder_fa(c, conversa_id, texto, veio_audio)
+        if eh_vendedor(c["marca"]):
+            return responder_venda(c, conversa_id, texto)
         u = db.um("SELECT * FROM usuarios WHERE id=?", (c["usuario"],))
         r = resumo(u, c["marca"])
         if not r["assinante"] or r["usadas"] >= r["limite_msgs"]:
@@ -655,7 +720,7 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
         if direcao == "entrada":
             db.exec("UPDATE conversas SET nao_lidas=nao_lidas+1 WHERE id=?", (c["id"],))
             audio = next((a for a in msg.get("attachments") or [] if a.get("kind") == "audio" and a.get("url")), None)
-            imagem = next((a for a in msg.get("attachments") or [] if a.get("kind") == "image" and a.get("url")), None) if eh_persona(k["marca"]) else None
+            imagem = next((a for a in msg.get("attachments") or [] if a.get("kind") == "image" and a.get("url")), None) if eh_persona(k["marca"]) or eh_vendedor(k["marca"]) else None
             ext = str(msg.get("external_id") or eid)
             if sincrono:
                 processar_entrada(k, c["id"], ext, texto, audio, imagem)
@@ -666,6 +731,17 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
     def processar_entrada(k: dict, conversa_id: int, ext: str, texto: str, audio: dict | None, imagem: dict | None = None) -> None:
         """Áudio do cliente vira texto (Whisper na GPU própria) ou é reconhecido como música antes da IA decidir.
         Persona: a foto que o fã manda fica guardada para a IA poder fazer uma foto dos dois juntos."""
+        if imagem and eh_vendedor(k["marca"]):
+            try:
+                dados = gw.midia(cfg.conta_base + int(k["usuario"]), k["id"], imagem["url"])
+                c = db.um("SELECT externo FROM conversas WHERE id=?", (conversa_id,))
+                motor.foto_recebida(k["marca"], conversa_id, pers.telefone(c["externo"]), dados)
+                legenda = "" if texto.startswith("[anexo") else texto
+                texto = ("[a pessoa mandou uma foto] " + legenda).strip()
+                db.exec("UPDATE mensagens SET texto=? WHERE conversa=? AND externo=?", (texto[:4000], conversa_id, ext))
+            except Exception as e:  # noqa: BLE001
+                log.warning("não consegui baixar a foto na conversa %s: %s", conversa_id, e)
+            imagem = None
         if imagem:
             try:
                 dados = gw.midia(cfg.conta_base + int(k["usuario"]), k["id"], imagem["url"])
@@ -1043,6 +1119,9 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):
+        m = marca_de(request)
+        if eh_vendedor(m) and not request.query_params.get("entrar"):  # a página de venda fica no site da RT; o painel continua em /painel
+            return RedirectResponse(f"https://rangeltech.net/ofertas/{ {'foto': 'foto-pro', 'astral': 'astral-zap', 'video': 'video-zap'}[m] }/", status_code=302)
         return pagina("index.html", request)
 
     @app.get("/painel", response_class=HTMLResponse)
