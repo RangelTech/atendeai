@@ -1103,6 +1103,28 @@ def criar_app(cfg: Config | None = None, gateway: Gateway | None = None, llm=Non
                 (u["id"], marca, plano, agora() + dias * 86400))
         return {"ok": True, "email": email, "marca": marca, "plano": plano}
 
+    @app.post("/api/admin/vendas/teste")
+    async def admin_vendas_teste(request: Request):
+        """Teste dos robôs vendedores com o mesmo celular: zera a amostra e os Pix pendentes do número (nas marcas pedidas)
+        e, se vier `creditos`, deixa esse saldo no Vídeo no Zap. Casa pelos 8 últimos dígitos (o WhatsApp às vezes omite o 9)."""
+        exigir_admin(request)
+        b = await request.json()
+        fim = "".join(ch for ch in str(b.get("telefone") or "") if ch.isdigit())[-8:]
+        if len(fim) < 8:
+            raise HTTPException(422, "telefone inválido")
+        marcas = [m for m in (b.get("marcas") or ["foto", "astral", "video"]) if m in ("foto", "astral", "video")]
+        if not marcas:
+            raise HTTPException(422, "marcas: foto, astral, video")
+        ph = ",".join("?" * len(marcas))
+        zerados = db.exec(f"UPDATE vendas_clientes SET amostra=0 WHERE telefone LIKE ? AND marca IN ({ph})", ("%" + fim, *marcas)).rowcount
+        pix = db.exec(f"UPDATE vendas_pagamentos SET status='expirado' WHERE telefone LIKE ? AND marca IN ({ph}) AND pago_em=0 "
+                      "AND status NOT IN ('paid','authorized','expirado')", ("%" + fim, *marcas)).rowcount
+        creditos = None
+        if b.get("creditos") is not None and "video" in marcas:
+            creditos = max(0, min(500, int(b["creditos"])))
+            db.exec("UPDATE vendas_clientes SET creditos=? WHERE marca='video' AND telefone LIKE ?", (creditos, "%" + fim))
+        return {"ok": True, "marcas": marcas, "clientes_zerados": zerados, "pix_expirados": pix, "creditos_video": creditos}
+
     # ------------------------------------------------ páginas
     def pagina(nome: str, request: Request) -> HTMLResponse:
         m = marca_de(request)

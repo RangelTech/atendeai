@@ -185,3 +185,20 @@ def test_video_orca_cobra_creditos_e_devolve_se_falhar(tmp_path, monkeypatch):
 def test_cpf_e_data():
     assert vend.cpf_valido("529.982.247-25") and not vend.cpf_valido("111.111.111-11")
     assert str(vend.data_nascimento("01/02/1985")) == "1985-02-01" and vend.data_nascimento("31/02/1985") is None
+
+
+def test_admin_zera_teste_do_numero(tmp_path):
+    c, gf, ck, app, cid, seg, gerados = montar(tmp_path, "foto-pro.rangeltech.net", "foto")
+    app.state.cfg.admin_key = "adm"
+    ROTEIRO[:] = [J(texto="Oi! Me manda uma selfie 📸"), J(texto="Recebi!")]
+    msg(c, cid, seg, "1", "oi")
+    msg(c, cid, seg, "2", imagem=True)
+    assert len(imagens(gf)) == 1
+    db = app.state.db
+    assert db.um("SELECT amostra FROM vendas_clientes WHERE marca='foto'")["amostra"] > 0
+    assert c.post("/api/admin/vendas/teste", json={"telefone": FONE}, headers={"x-admin-key": "errada"}).status_code == 401
+    r = c.post("/api/admin/vendas/teste", json={"telefone": FONE, "marcas": ["foto"]}, headers={"x-admin-key": "adm"}).json()
+    assert r["clientes_zerados"] == 1
+    ROTEIRO[:] = [J(texto="Gerando de novo!")]
+    msg(c, cid, seg, "3", imagem=True)
+    assert len(imagens(gf)) == 2                                          # amostra liberada de novo para o mesmo número
