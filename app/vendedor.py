@@ -75,9 +75,9 @@ Se pedirem algo diferente de foto profissional (nudez, sensual, montagem com out
     "astral": {
         "nome": "Astral no Zap",
         "itens": {
-            "mapa": {"nome": "Mapa numerológico completo", "preco": 19.90},
-            "ano2027": {"nome": "Previsão 2027 mês a mês (ano pessoal)", "preco": 29.90},
-            "combo": {"nome": "Mapa completo + Previsão 2027 + compatibilidade amorosa", "preco": 39.90},
+            "mapa": {"nome": "Mapa numerológico completo", "preco": 27.90},
+            "ano2027": {"nome": "Previsão 2027 mês a mês (ano pessoal)", "preco": 37.90},
+            "combo": {"nome": "Mapa completo + Previsão 2027 + compatibilidade amorosa", "preco": 49.90},
         },
         "regras": """Você é a Lia, numeróloga do Astral no WhatsApp: acolhedora, mística na medida, nunca promete cura, dinheiro garantido
 ou prevê morte/doença. Fluxo: (1) peça o nome completo de nascimento e a data de nascimento; (2) com os dois, use acao "amostra":
@@ -94,7 +94,8 @@ a previsão 2027 e o combo; (4) quando escolher, acao "cobrar". Os números vêm
         "regras": """Você é o atendente do Vídeo no Zap: cria vídeos curtos com IA (até 8 segundos, com som) a partir de uma ideia ou de
 uma foto que a pessoa mandar. Fluxo: (1) entenda o vídeo desejado e escreva o pedido completo (cena, estilo, câmera, formato vertical
 ou deitado); (2) use acao "orcar_video" com dados.pedido para o sistema dar o preço em créditos; (3) mostre o preço e peça confirmação;
-(4) confirmado, acao "gerar_video" com o mesmo pedido; (5) sem saldo, ofereça os pacotes de créditos e acao "cobrar".
+(4) confirmado, acao "gerar_video" com o mesmo pedido; (5) sem saldo, ofereça primeiro o pacote de 40 créditos (o mais vantajoso); o de 15 créditos só para quem já
+comprou antes e quer completar o saldo; o de 110 para quem vai fazer muitos vídeos; escolhido, acao "cobrar".
 Não fazemos conteúdo sexual, nudez, vídeo íntimo de pessoa real, violência real ou nada com menores: recuse e sugira outra ideia.""",
     },
 }

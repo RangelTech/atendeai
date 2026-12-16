@@ -132,7 +132,7 @@ def test_astral_leitura_gratis_e_mapa_pago(tmp_path):
     ROTEIRO[:] = [J(texto="Vou calcular ✨", acao="amostra", dados={"nome": "Ana Paula Lima", "nascimento": "14/03/1990"}),
                   "Seu Número do Destino é 9: compaixão..."]
     msg(c, cid, seg, "1", "Ana Paula Lima, 14/03/1990")
-    assert any("Destino é 9" in t for t in textos(gf)) and any("R$ 39,90" in t for t in textos(gf))
+    assert any("Destino é 9" in t for t in textos(gf)) and any("R$ 49,90" in t for t in textos(gf))
     assert vend.numerologia("Ana Paula Lima", vend.data_nascimento("1990-03-14"))["destino"] == 9
     ROTEIRO[:] = [J(acao="cobrar", item="mapa", dados={"cpf": CPF, "email": "ana@x.com"})]
     msg(c, cid, seg, "2", "quero o mapa, cpf 52998224725 ana@x.com")
